@@ -1,12 +1,12 @@
-from openai import OpenAI 
-import os 
-import argparse 
-from pathlib import Path
+import argparse
 import glob
 import json
+import time
 import uuid
-from datetime import datetime 
-import time 
+from datetime import datetime
+from pathlib import Path
+
+from openai import OpenAI
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
@@ -50,7 +50,7 @@ def main(config):
     prompt = prompt_path.read_text(encoding="utf-8")
     prompt = prompt.replace("{context}", "")
 
-    read_path = str(PROJECT_ROOT / config.read_dir / f"*.jsonl")
+    read_path = str(PROJECT_ROOT / config.read_dir / "*.jsonl")
     read_files = sorted(glob.glob(read_path, recursive=True))
 
     write_id = 0 

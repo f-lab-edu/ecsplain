@@ -1,84 +1,21 @@
-"""
-API Request Parallel Processor 
-
-Using the OpenAI API to process lots of text quickly takes some care.
-If you trickle in a million API requests one by one, they'll take days to complete.
-If you flood a million API requests in parallel, they'll exceed the rate limits and fail with errors.
-To maximize throughput, parallel requests need to be throttled to stay under rate limits.
-
-This script parallelizes requests to the OpenAI API while throttling to stay under rate limits.
-
-Features:
-    - Streams requests from file, to avoid running out of memory for giant jobs 
-    - Makes requests concurrently to maxmize throughput
-    - Throttles request and token usage, to stay under rate limits 
-    - Retries failed requests up to {max_attempts} times, to avoid missing data 
-    - Logs errors, to diagnose problems with requests 
-
-Example command to call script:
-```
-python examples/api_request_parallel_processor.py \
-    --request_filepath examples/data/example_requests_to_parallel_process.jsonl \
-    --save_filepath examples/data/example_requests_to_parallel_process_results.jsonl \
-    --request_url https://api.openai.com/v1/embeddings \
-    --max_requests_per_minute 1500 \
-    --max_tokens_per_minute 6250000 \
-    --token_encoding_name cl100k_base \
-    --max_attempts 5\
-    --logging_level 20
-```
-
-Inputs:
-- request_file_path: str
-- save_file_path: str, optional
-- request_url: str, optional 
-- api_key: str, optional
-- max_requests_per_minute: float, optional
-- max_tokens_per_minute: float, optional 
-- token_encoding_name: str, optional 
-- max_attempts: int, optional 
-- logging_level: int, optional
-
-
-The script is structured as follows 
-    - Imports
-    - Define main() 
-        - Initialize things
-        - In main loop:
-            - Get next request if one is not already waiting for capacity 
-            - Update available token & request capacity 
-            - If enough capacity available, call API 
-            - The loop pauses if a rate limit error is hit 
-            - The loop breaks when no tasks remain 
-    - Define dataclasses
-        - StatusTracker (stores script metadata counters; only one instance is created)
-        - APIRequest (store API inputs, outputs, metadata; one method to call API)
-    - Define functions 
-        - api_endpoint_from_url (extracts API endpoint from request URL)
-        - append_to_jsonl (writes to results file)
-        - num_tokens_consumed_from_request (bigger function to infer token usage from request)
-        - task_id_generator_function (yeilds 0, 1, 2, ....)
-    - Run main() 
-"""
-
-import aiohttp 
-import argparse 
+import argparse
 import asyncio
-import json 
-import logging 
-import os 
-import re 
-import tiktoken 
-import time 
-from dataclasses import dataclass, field 
-from pathlib import Path
-
 import glob
+import json
+import logging
+import os
+import re
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, Generator, List, Optional
+
+import aiohttp
+import tiktoken
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
-from collections import Counter 
 
 @dataclass 
 class StatusTracker:
@@ -91,7 +28,7 @@ class StatusTracker:
     num_rate_limit_errors: int = 0
     num_api_errors: int = 0 # excluding rate limit errors, counted above
     num_other_errors: int = 0
-    time_of_last_rate_limit_error: int = 0 # used to cool off after hitting rate limits
+    time_of_last_rate_limit_error: float = 0 # used to cool off after hitting rate limits
 
 
 @dataclass 
@@ -111,7 +48,7 @@ class APIRequest:
     request_json: dict
     token_consumption: int
     attempts_left: int 
-    metadata: dict
+    metadata: Optional[dict]
     result: list = field(default_factory=list)
 
     async def call_api(
@@ -126,19 +63,19 @@ class APIRequest:
     ):
         """Calls the OpenAI API and saves results."""
         logging.info(f"Starting request #{self.task_id}")
-        error = None 
+        request_error, proc_error = None, None 
         try:
             async with session.post(
                 url = request_url, headers=request_header, json=self.request_json
             ) as response:
                 if response.status >= 400:
-                    message = await response.text()
-                    mesasge = message.strip()
+                    err_message = await response.text()
+                    err_message = err_message.strip()
                     logging.warning(
-                        f"Request {self.task_id} failed with error {message}"
+                        f"Request {self.task_id} failed with error {err_message}"
                     )
                     status_tracker.num_api_errors += 1 
-                    error = response 
+                    request_error = response 
                     if response.status == 429:
                         status_tracker.time_of_last_rate_limit_error = time.time()
                         status_tracker.num_rate_limit_errors += 1 
@@ -146,46 +83,40 @@ class APIRequest:
                             1 # rate limit errors are counted separately
                         )
                 else:
-                    response = await response.json() 
-                    if 'content' not in response['choices'][0]['message']:
+                    payload: Dict[str, List] = await response.json() 
+                    message: Dict[str, str] = payload['choices'][0]
+
+                    if 'content' not in message:
                         raise ValueError("Invalid API response: missing message.content")
-                    if 'reasoning_content' not in response['choices'][0]['message']:
+                    if 'reasoning_content' not in message:
                         raise ValueError("Invalid API response: missing message.reasoning_content")
         except Exception as e:
             logging.warning(f"Request {self.task_id} failed with Exception {e}")
             status_tracker.num_other_errors += 1 
-            error = e  
+            proc_error = e  
 
-        if error:
+        if (
+            request_error is not None 
+            or proc_error
+        ):
+            error = proc_error if request_error is None else request_error
             self.result.append(error)
             if self.attempts_left:
                 retry_queue.put_nowait((self, orig_data))
             else:
                 logging.error(
-                    f"Request {self.request_json} failed after all attempts. Saving errors: {self.result}"
+                    f"Request {self.request_json} failed after all attempts." 
+                    f"Saving errors: {self.result}"
                 )
-                # data = (
-                #     [self.request_json, [str(e) for e in self.result], self.metadata]
-                #     if self.metadata 
-                #     else [self.request_json, [str(e) for e in self.result]]
-                # )
-                # append_to_jsonl(data, save_filepath)
                 
                 status_tracker.num_tasks_in_progress -= 1 
                 status_tracker.num_tasks_failed += 1
         else:
-            orig_data['explanation'] = response['choices'][0]['message']['content'] 
-            orig_data['reasoning_content'] = response['choices'][0]['message']['reasoning_content']
-            # data = (
-            #     [self.request_json, response, self.metadata]
-            #     if self.metadata
-            #     else [self.request_json, response]
-            # )
+            orig_data['explanation'] = message['content'] 
+            orig_data['reasoning_content'] = message['reasoning_content']
             await save_queue.put(orig_data)
-            #append_to_jsonl(data, save_filepath)
             status_tracker.num_tasks_in_progress -= 1 
             status_tracker.num_tasks_succeeded += 1 
-            #logging.debug(f"Request {self.task_id} saved to {save_filepath}")
             logging.info(f"Request {self.task_id} ready to be saved")
 
 
@@ -221,14 +152,18 @@ def num_tokens_consumed_from_request(
 
         if api_endpoint.startswith("chat/"):
             num_tokens = 0 
-            messages = request_json["message"] if "message" in request_json else request_json["messages"]
+            messages = (
+                request_json["message"] 
+                if "message" in request_json 
+                else request_json["messages"]
+            )
             for message in messages:
-                num_tokens += 4 # every message follows <im_start>{role/name}\n{content}<im_end>\n
+                num_tokens += 4 
                 for key, value in message.items():
                     num_tokens += len(encoding.encode(value))
-                    if key == "name":   # if there's a name, the role is omitted 
+                    if key == "name":   
                         num_tokens -= 1 
-            num_tokens += 2 # every reply is primed wiht <im_start>assistant
+            num_tokens += 2 
             return num_tokens + completion_tokens 
         else:
             prompt = request_json["prompt"]
@@ -242,7 +177,8 @@ def num_tokens_consumed_from_request(
                 return num_tokens 
             else:
                 raise TypeError(
-                    "Expecting either string or list of strings for 'prompt' field in completion request "
+                    "Expecting either string or list of strings for 'prompt' field" 
+                    "in completion request "
                 ) 
     elif api_endpoint == "embeddings":
         input = request_json["input"]
@@ -254,7 +190,8 @@ def num_tokens_consumed_from_request(
             return num_tokens 
         else:
             raise TypeError(
-                "Expecting either string or list of strings for 'inputs' field in embedding request"
+                "Expecting either string or list of strings" 
+                "for 'inputs' field in embedding request"
             )
     else:
         raise NotImplementedError(
@@ -306,8 +243,8 @@ async def batch_write_to_jsonl(
     
 async def process_api_requests_from_file(
     prompt_filepath: Path,
-    requests_dir_path: str, 
-    save_dir_path: str, 
+    requests_dir_path: Path, 
+    save_dir_path: Path, 
     request_url: str, 
     model_name: str,
     api_key: str,
@@ -342,20 +279,19 @@ async def process_api_requests_from_file(
         request_header = {"api-key": f"{api_key}"}
 
     ## 1-4. 
-    queue_of_requests_to_retry = asyncio.Queue()
-    queue_of_results_to_save = asyncio.Queue(maxsize=flush_threshold)
-    task_id_generator = (
+    queue_of_requests_to_retry: asyncio.Queue = asyncio.Queue()
+    queue_of_results_to_save: asyncio.Queue = asyncio.Queue(maxsize=flush_threshold)
+    task_id_generator: Generator = (
         task_id_generator_function()
     )
 
-    ## 1-5. 
-    available_request_capacity = max_requests_per_minute
-    available_token_capacity = max_tokens_per_minute 
-    last_update_time = time.time()
+    available_request_capacity: float = max_requests_per_minute
+    available_token_capacity: float = max_tokens_per_minute 
+    last_update_time: float = time.time()
 
     ## 1-6. 
     file_not_finished = True 
-    logging.debug(f"Initialization complete.")
+    logging.debug("Initialization complete.")
     status_tracker = StatusTracker()
     next_request = None 
 
@@ -388,7 +324,7 @@ async def process_api_requests_from_file(
         ## 3. main request loop 실행 
         with open(requests_filepath) as file:
             requests = file.__iter__()
-            logging.debug(f"File opened. Entering main loop")
+            logging.debug("File opened. Entering main loop")
             #timeout = aiohttp.ClientTimeout(total=600, connect=30, sock_connect=30, sock_read=600)
             async with aiohttp.ClientSession() as session:
                 while True:
@@ -421,6 +357,15 @@ async def process_api_requests_from_file(
                                     'top_p': top_p,
                                 }
 
+                                metadata = request_json.pop("metadata", None)
+                                if (
+                                    (metadata is not None) and 
+                                    (not isinstance(metadata, dict))
+                                ):
+                                    raise TypeError(
+                                        "Meta data는 dictionary 타입이어야 합니다." 
+                                        f"현재 타입: {type(metadata)}"
+                                    ) 
                                 next_request = APIRequest(
                                     task_id = next(task_id_generator),
                                     request_json = request_json,
@@ -428,7 +373,7 @@ async def process_api_requests_from_file(
                                         request_json, api_endpoint, token_encoding_name
                                     ),
                                     attempts_left=max_attempts,
-                                    metadata=request_json.pop("metadata", None)
+                                    metadata=metadata
                                 )
                                 status_tracker.num_tasks_started += 1 
                                 status_tracker.num_tasks_in_progress += 1 
@@ -463,7 +408,6 @@ async def process_api_requests_from_file(
                             available_token_capacity -= next_request_tokens 
                             next_request.attempts_left -= 1 
 
-                            sample_id = data['id']
                             asyncio.create_task(
                                 next_request.call_api(
                                     session=session,
@@ -495,12 +439,13 @@ async def process_api_requests_from_file(
                             - seconds_since_rate_limit_error
                         )
                         await asyncio.sleep(remaining_seconds_to_pause)
-                        logging.warning(
-                            f"Pausing to cool down until {time.ctime(status_tracker.time_of_last_rate_limit_error + seconds_to_pause_after_rate_limit_error)}"
+                        cool_down_time = time.ctime(
+                            status_tracker.time_of_last_rate_limit_error 
+                            + seconds_to_pause_after_rate_limit_error
                         )
-
-        #await queue_of_results_to_save.put(None)
-        #await writer_task
+                        logging.warning(
+                            f"Pausing to cool down until {cool_down_time}"
+                        )
 
     # after finishing, log final status
     logging.info(
@@ -508,11 +453,13 @@ async def process_api_requests_from_file(
     )
     if status_tracker.num_tasks_failed > 0:
         logging.warning(
-            f"{status_tracker.num_tasks_failed} / {status_tracker.num_tasks_started} requests failed. Errors logged to {save_dir_path}."
+            f"{status_tracker.num_tasks_failed} / {status_tracker.num_tasks_started}" 
+            f"requests failed. Errors logged to {save_dir_path}."
         )
     if status_tracker.num_rate_limit_errors > 0:
         logging.warning(
-            f"{status_tracker.num_rate_limit_errors} rate limit errors received. Consider running at a lower rate."
+            f"{status_tracker.num_rate_limit_errors} rate limit errors received." 
+            "Consider running at a lower rate."
         )
     
 
@@ -576,14 +523,17 @@ def get_config():
 
 
 def main(config):
-    # if config.save_filepath is None:
-    #     config.save_filepath = config.requests_filepath.replace(".jsonl", "_results.jsonl")
     if config.request_dir:
         config.request_dir = PROJECT_ROOT / config.request_dir
         assert config.request_dir.exists(), f"{config.request_dir} 디렉토리가 존재하지 않습니다."
     if config.save_dir:
         config.save_dir = PROJECT_ROOT / config.save_dir
 
+    max_tokens_per_minute = (
+        float(config.max_tokens) 
+        * float(config.max_requests_per_minute) 
+        * 2
+    )
     asyncio.run(
         process_api_requests_from_file(
             prompt_filepath=config.prompt_path,
@@ -593,7 +543,7 @@ def main(config):
             model_name=config.model_name,
             api_key=config.api_key,
             max_requests_per_minute=float(config.max_requests_per_minute),
-            max_tokens_per_minute=float(config.max_tokens) * float(config.max_requests_per_minute) * 2,
+            max_tokens_per_minute=max_tokens_per_minute,
             max_tokens=int(config.max_tokens),
             temperature=config.temperature,
             top_p=config.top_p,
