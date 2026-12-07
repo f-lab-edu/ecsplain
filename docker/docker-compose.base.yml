@@ -1,0 +1,11 @@
+# docker-compose.base.yml
+version: "3.9"
+
+services:
+  base:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.base
+    image: rag-base:py311
+    container_name: rag-dev-base
+    command: ["bash", "-lc", "python -V && pip -V && sleep infinity"]

@@ -1,0 +1,22 @@
+# docker/Dockerfile.base
+FROM python:3.11-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=off \
+    PIP_DISABLE_PIP_VERSION_CHECK=on \
+    PIP_DEFAULT_TIMEOUT=100
+
+WORKDIR /app
+
+# 공통으로 필요한 시스템 패키지만.
+# (여기에 playwright, chromium 같은 무거운 의존성은 넣지 않는 것을 권장)
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+      build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+# 공통 파이썬 의존성 설치
+# 현재 구조를 그대로 존중해서 requirements.txt를 사용합니다.
+COPY requirements.txt .
+RUN pip install -r requirements.txt

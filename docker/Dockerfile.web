@@ -1,0 +1,21 @@
+FROM rag-base:py311
+
+WORKDIR /app
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        curl \
+        build-essential \
+        net-tools \
+        iproute2 \
+        procps && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY service/rag_web .
+
+RUN pip3 install --no-cache-dir streamlit
+RUN pip3 install "sqlalchemy>=2.0.27"
+RUN pip3 install openai
+RUN pip3 install streamlit-pdf-viewer
+
+CMD ["streamlit", "run", "/app/app.py", "--server.address=0.0.0.0", "--server.port=8501"]

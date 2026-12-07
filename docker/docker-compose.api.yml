@@ -1,0 +1,16 @@
+version: "3.9"
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.api 
+    image: rag-api
+    container_name: api_server
+    env_file:
+      - ../envs/.env.api
+    environment:
+      - RAG_API_ENV=eval
+    ports:
+      - "8000:8000"
+    command: ["python", "-m", "uvicorn","app.main:app","--host","0.0.0.0","--port","8000"]

@@ -15,12 +15,10 @@ class LangSmithReporterConfig(BaseSettings):
     enabled: bool = False
     strict: bool = False  # True면 업로드 실패 시 eval 실패 처리
 
-    # LangSmith 표준 환경변수 이름과 맞추고 싶으면 그대로 쓰고,
-    # 이미 프로젝트에서 prefix 정책이 있으면 여기서 흡수하면 됩니다.
     api_key: str = ""
-    endpoint: str = "https://api.smith.langchain.com"  # 필요 시 변경
+    endpoint: str = "https://api.smith.langchain.com"  
     project_prefix: str = "rag-eval"  
-    project_name: str = ""                 # 최종 project name의 prefix
+    project_name: str = ""                
     tags: List[str] = Field(default_factory=list)
 
     # 운영 옵션

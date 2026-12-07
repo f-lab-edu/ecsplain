@@ -1,0 +1,13 @@
+version: "3.9"
+
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.web 
+    container_name: web_server
+    env_file:
+      - ../envs/.env.web
+    ports:
+      - "8501:8501"
+    command: ["python", "-m", "streamlit" ,"run", "app.py"]

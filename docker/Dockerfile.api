@@ -1,0 +1,35 @@
+FROM rag-base:py311
+WORKDIR /app
+
+ENV PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    LANG=ko_KR.UTF-8 \
+    LANGUAGE=ko_KR:ko:en \
+    LC_ALL=ko_KR.UTF-8
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    locales \
+    fonts-nanum fontconfig \
+    curl build-essential net-tools iproute2 procps \
+ && sed -i 's/# ko_KR.UTF-8 UTF-8/ko_KR.UTF-8 UTF-8/' /etc/locale.gen \
+ && locale-gen ko_KR.UTF-8 \
+ && fc-cache -fv \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY service/rag_api .
+COPY core ./core
+COPY scripts/api_entrypoint.sh api_entrypoint.sh
+
+RUN pip3 install --no-cache-dir \
+    fastapi[standard]==0.113.0 \
+    reportlab \
+    sse_starlette \
+    sqlmodel \
+    alembic \
+    psycopg[binary] \
+    pgvector \
+    langchain_text_splitters
+
+EXPOSE 8000
+
+CMD ["uvicorn","app.main:app","--host","0.0.0.0","--port","8000","--reload"]

@@ -1,51 +1,27 @@
-from fastapi import Body, FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+import logging
 
-from core.expl.config import config
-from core.expl.utils import _ensure_chain, get_answer
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
-app = FastAPI(title="RAG API", version="0.1.0")
+from .errors import BadRequestError
+from .routers.chat import chat
+from .routers.client_session import client_session
+from .routers.explanation import explanation
 
-# CORS (프론트 도메인으로 제한 권장)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # 운영에선 구체 도메인으로 제한
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+logging.basicConfig(level=logging.INFO)
 
-def _ensure_services():
-    _ensure_chain(config)
+app = FastAPI()
+app.include_router(chat)
+app.include_router(client_session)
+app.include_router(explanation)
 
 
-@app.get("/", response_class=HTMLResponse)
-def home():
-    return """
-    <h1>RAG API</h1>
-    <ul>
-      <li><a href="/docs">/docs</a></li>
-      <li><a href="/healthz">/healthz</a></li>
-    </ul>
-    """
+@app.exception_handler(BadRequestError)
+def handle_bad_request(request: Request, exc: BadRequestError) -> JSONResponse:
+    """서비스가 '잘못된 요청'이라고 알린 에러를 어느 라우터에서 나든 400 으로."""
+    return JSONResponse(status_code=400, content={"detail": str(exc)})
 
-@app.get("/healthz")
-def healthz():
+
+@app.get("/health")
+def health() -> dict:
     return {"status": "ok"}
-
-@app.post("/query")
-def query(payload: dict = Body(...)):
-    try:
-        q = (payload.get("question") or payload.get("q") or "").strip()
-        if not q:
-            raise HTTPException(400, "`question` 필드가 필요합니다.")
-        _ensure_services()
-        answer = get_answer(q)
-        answer, sources = get_answer(q)
-        return {"answer": answer, "sources": sources}
-    except HTTPException:
-        raise
-    except Exception as e:
-        return JSONResponse(status_code=500, content={"error": str(e)})
-

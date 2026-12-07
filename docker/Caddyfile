@@ -1,0 +1,5 @@
+# 도메인이 있으면 아래 줄의 :80 을 도메인으로 바꾸세요 (예: ecsplain.example.com)
+# 도메인을 넣으면 Caddy가 HTTPS 인증서를 자동으로 발급합니다.
+:80 {
+    reverse_proxy web:8501
+}

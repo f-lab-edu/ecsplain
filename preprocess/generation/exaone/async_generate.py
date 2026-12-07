@@ -1,17 +1,20 @@
 import argparse
 import asyncio
+from datetime import datetime
 import glob
 import json
 import logging
 import os
 import re
 import time
+import uuid 
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Generator, List, Optional
 
 import aiohttp
 import tiktoken
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
@@ -84,7 +87,7 @@ class APIRequest:
                         )
                 else:
                     payload: Dict[str, List] = await response.json() 
-                    message: Dict[str, str] = payload['choices'][0]
+                    message: Dict[str, str] = payload['choices'][0]['message']
 
                     if 'content' not in message:
                         raise ValueError("Invalid API response: missing message.content")
@@ -225,6 +228,8 @@ async def batch_write_to_jsonl(
 
         if len(buffer) >= writer_state.flush_threshold:
             to_flush = buffer[:writer_state.flush_threshold]
+            if not writer_state.save_dir_path.exists():
+                writer_state.save_dir_path.mkdir(exist_ok=True, parents=True)
             save_path = (
                 writer_state.save_dir_path 
                 / f'synthetic_data{writer_state.write_id}.jsonl'
@@ -245,6 +250,7 @@ async def process_api_requests_from_file(
     prompt_filepath: Path,
     requests_dir_path: Path, 
     save_dir_path: Path, 
+    compare_dir_path: Path,
     request_url: str, 
     model_name: str,
     api_key: str,
@@ -316,6 +322,17 @@ async def process_api_requests_from_file(
         flush_threshold = flush_threshold,
     )
 
+
+    compare_ids = set()
+    if compare_dir_path is not None:
+        pat = str(compare_dir_path / '*.jsonl')
+        for file_name in glob.glob(pat, recursive=True):
+            compare_file = Path(file_name)
+            lines = compare_file.read_text().split('\n')
+            for line in lines:
+                js = json.loads(line.strip())
+                compare_ids.add(js['id'])
+
     pat = str(requests_dir_path / '*.jsonl')
     requests_filepaths = sorted(glob.glob(pat, recursive=True))
     for requests_filepath in requests_filepaths:
@@ -342,6 +359,8 @@ async def process_api_requests_from_file(
                             try:
                                 data = json.loads(next(requests))
                                 if data['id'] in exclude_ids:
+                                    continue
+                                if data['id'] not in compare_ids:
                                     continue
                                 user_input = prompt.replace('{context}', '')
                                 user_input = user_input.replace('{input}', data['paragraph'])
@@ -479,6 +498,9 @@ def get_config():
         "--save_dir", type=Path, default=Path('.')
     )
     argparser.add_argument(
+        "--compare_dir", type=Path, default=Path('.')
+    )
+    argparser.add_argument(
         "--request_url", default="https://api.openai.com/v1/embeddings"
     )
     argparser.add_argument(
@@ -517,6 +539,12 @@ def get_config():
     argparser.add_argument(
         "--flush_threshold", type=int, default=3000
     )
+    argparser.add_argument(
+        "--do_continue", action="store_true"
+    )
+    argparser.add_argument(
+        "--do_compare_gen", action="store_true" 
+    )
 
 
     return argparser.parse_args() 
@@ -528,6 +556,18 @@ def main(config):
         assert config.request_dir.exists(), f"{config.request_dir} 디렉토리가 존재하지 않습니다."
     if config.save_dir:
         config.save_dir = PROJECT_ROOT / config.save_dir
+        if  not config.do_continue:
+            proc_id = uuid.uuid4().hex
+            date_id = datetime.now().strftime("%Y%m%d-%H%M%S")
+            shard = config.request_dir.name
+
+            config.save_dir = (
+                config.save_dir / date_id / proc_id / config.model_name / shard
+            )
+    if config.do_compare_gen:
+        config.compare_dir = PROJECT_ROOT / config.compare_dir
+    else:
+        config.compare_dir = None
 
     max_tokens_per_minute = (
         float(config.max_tokens) 
@@ -539,6 +579,7 @@ def main(config):
             prompt_filepath=config.prompt_path,
             requests_dir_path=config.request_dir,
             save_dir_path=config.save_dir,
+            compare_dir_path=config.compare_dir,
             request_url=config.request_url,
             model_name=config.model_name,
             api_key=config.api_key,

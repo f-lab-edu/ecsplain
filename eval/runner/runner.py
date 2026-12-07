@@ -1,4 +1,3 @@
-
 from eval.config.task import RAGTaskConfig
 from eval.runner.pipeline import Pipeline
 from eval.runner.task import RAGTask

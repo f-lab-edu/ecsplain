@@ -107,6 +107,15 @@ jobs:
         run: |
           pip install --upgrade pip 
           pip install -r requirements.txt 
+          # API 이미지(Dockerfile.api)와 같은 버전 + 테스트용 httpx
+          pip install "fastapi[standard]==0.113.0" \
+            reportlab sse_starlette sqlmodel pgvector langchain_text_splitters httpx
+
+      # OpenAI·DB 없이 도는 테스트 (가짜 LLM·임베딩, SQLite)
+      - name: Run offline tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: python3 -m pytest tests/test_basic_imports.py tests/test_prompt.py tests/test_api.py
       
       - name: Get changed Python files
         id: changed-files
@@ -166,17 +175,21 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: ap-northeast-2
       
+      # 아래는 실제 OpenAI 를 부르는 테스트 (ECSPLAIN_E2E=1 일 때만 실행됨)
       - name: Run retriever sanity tests 
         env:
           PYTHONPATH: ${{ github.workspace }} 
+          ECSPLAIN_E2E: "1"
         run: python3 -m pytest tests/test_retriever_sanity.py
 
       - name: Run RAG E2E tests 
         env:
           PYTHONPATH: ${{ github.workspace }} 
+          ECSPLAIN_E2E: "1"
         run: python3 -m pytest tests/test_rag_e2e.py
 
       - name: RUN LLM eval tests
         env: 
           PYTHONPATH: ${{ github.workspace }} 
+          ECSPLAIN_E2E: "1"
         run: python3 -m pytest tests/test_llm_eval.py

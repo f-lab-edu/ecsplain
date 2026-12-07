@@ -1,0 +1,30 @@
+# 비밀값
+envs/.env.*
+!envs/*.example
+docker/.env.*
+!docker/*.example
+service/rag_web/.streamlit/secrets.toml
+
+# 로컬 환경·캐시
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.DS_Store
+log
+storage/
+data/
+eval/
+tools/__pycache__/
+# 데이터·실행 결과 (git 에 올리지 않음)
+data/
+storage/
+eval/mmr/
+payload_*.json
+service/rag_api/backup/
+
+# 모든 위치의 env 파일 (예시 파일만 허용)
+.env
+.env.*
+!*.example

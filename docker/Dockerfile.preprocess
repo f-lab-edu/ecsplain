@@ -1,0 +1,25 @@
+FROM rag-base:py311
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=off \
+    PIP_DISABLE_PIP_VERSION_CHECK=on \
+    PIP_DEFAULT_TIMEOUT=100
+
+WORKDIR /app
+
+# 시스템 빌드 도구 (필요한 경우만 사용, 없으면 주석 처리해도 됨)
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends build-essential && \
+    rm -rf /var/lib/apt/lists/*
+
+# 의존성 설치 (requirements.txt 기준)
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+
+# 실제 코드 복사 (dev 환경에서는 compose에서 volume 마운트로 덮어씀)
+COPY . .
+
+# 기본 커맨드: FastAPI + uvicorn (자동 reload)
+# main:app 경로는 네 프로젝트 구조에 맞게 수정 가능
+CMD ["uvicorn", "service.rag_api.app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]

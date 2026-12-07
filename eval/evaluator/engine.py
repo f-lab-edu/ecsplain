@@ -18,9 +18,8 @@ class EvalEngine:
         self._evaluators = list(evaluators)
         self._strict = strict
         self._on_error = on_error
-        self._reporters = reporters  # override ctx.run.reporter if provided
+        self._reporters = reporters 
 
-        # validate evaluator name uniqueness early (prevents score dict collisions)
         names = [e.name for e in self._evaluators]
         duplicate = {n for n in names if names.count(n) > 1}
         if duplicate:
@@ -39,21 +38,18 @@ class EvalEngine:
                 r = ev.unit_evaluate(context)
                 results[ev.name] = r
             except Exception as ex:
-                # store error string (keep it concise; full trace can go to logger)
                 errors[ev.name] = f"{type(ex).__name__}: {ex}"
 
                 if self._on_error is not None:
                     try:
                         self._on_error(ev.name, ex, context)
                     except Exception:
-                        # never let error handler crash engine
-                        pass
+                        raise
 
                 if self._strict:
                     report = self._build_report(context, results, errors, ok=False)
                     self._maybe_report(context, report)
-                    raise  # preserve original exception
-                # non-strict: continue evaluating others
+                    raise 
         
         ok = (len(errors) == 0)
         report = self._build_report(context, results, errors, ok=ok)

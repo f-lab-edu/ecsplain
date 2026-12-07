@@ -1,16 +1,14 @@
 import json
-from pathlib import Path
 
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from langchain_openai import OpenAIEmbeddings
-
-from preprocess.retrieval.config import get_config
+from preprocess.retrieval.config import get_config  # S3 설정 (load_data_from_s3 등에서 사용)
 from preprocess.retrieval.storage import make_storage
 
 
 def prepare_test(config, data_path, pool_path, vector_path):
-    config.chroma_dir = vector_path
+    config = config.model_copy(update={"chroma_dir": str(vector_path)})
     docs = load_docs(config, data_path)
     build_vectorstore(config, docs, pool_path) 
 
@@ -26,7 +24,7 @@ def load_docs(config, data_path):
             js = json.loads(line)
             doc = Document(
                 page_content = js['source'],
-                meta_data = {
+                metadata = {
                   k: js[k] for k in js if k != 'source'
                 }
             )
@@ -54,7 +52,7 @@ def bytes_to_docs(byte_seq):
         js = json.loads(line)
         doc = Document(
             page_content = js['source'],
-            meta_data = {
+            metadata = {
                 k: js[k] for k in js if k != 'source'
             }
         )
@@ -63,7 +61,8 @@ def bytes_to_docs(byte_seq):
     return docs
 
 def build_service_config(eval_config):
-    from core.expl.config import config
+    from core.expl.config import get_config
+    config = get_config('base_config').model_copy()
     # config.openai_api_key = eval_config.generation_model_config.model.api_key
     # config.openai_base_url = eval_config.generation_model_config.model.base_url
 
@@ -74,8 +73,8 @@ def build_service_config(eval_config):
     # config.temperature = eval_config.generation_model_config.runtime.temperature 
     # config.reasoning_effort = eval_config.generation_model_config.runtime.reasoning_effort 
 
-    config.chroma_dir = eval_config.retrieval_model_config.runtime.embedding_path
-    config.data_dir = Path('./tests/data/chroma_db')
+    config.chroma_dir = str(eval_config.retrieval_model_config.runtime.embedding_path)
+    config.data_dir = './tests/data/chroma_db'
 
     return config
 

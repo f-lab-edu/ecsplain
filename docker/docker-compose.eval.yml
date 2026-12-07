@@ -1,0 +1,21 @@
+# docker-compose.preprocess.yml
+version: "3.9"
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.eval
+    container_name: rag-eval
+    # .env.dev 에서 개발용 환경변수 관리 (OPENAI 키, DB URL 등)
+    env_file:
+      - ../envs/.env.eval
+    environment:
+      # 예: 코드 안에서 환경 구분용
+      - RAG_API_ENV=eval
+    volumes:
+      # 로컬 소스 코드를 컨테이너에 마운트 → 코드 변경 즉시 반영
+      - ..:/app
+    ports:
+      - "8000:8000"
+

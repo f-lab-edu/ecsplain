@@ -14,7 +14,7 @@ class LLMEvaluator:
     prompt_builder: PromptBuilder
     max_retries: int = 2
 
-    llm: Any = None  # ChatOpenAI 등 (invoke 가능한 객체)
+    llm: Any = None  
 
     def __init__(self, config, llm):
         self.config = config 

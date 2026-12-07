@@ -1,0 +1,81 @@
+# docker-compose.prod.yml — EC2 운영용 (docker/ 폴더에 두고 사용)
+# 먼저 base 이미지:  docker compose -f docker/docker-compose.base.yml build
+# 실행:             docker compose -f docker/docker-compose.prod.yml up -d --build
+#
+# 개발용 compose 파일(api/db/web/eval/preprocess)은 그대로 두고, 운영은 이 파일 하나로 띄워요.
+# 한 파일 = 한 네트워크라서 컨테이너끼리 서비스 이름(postgres, api, web)으로 통신해요.
+
+name: ecsplain
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    env_file:
+      - ../envs/.env.db
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # ports 없음: DB는 외부에 노출하지 않음 (접속은 SSH 터널로)
+
+  api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.api
+    image: rag-api
+    restart: unless-stopped
+    env_file:
+      - ../envs/.env.api.prod     # DB 호스트를 postgres 로 지정한 운영용 env
+    environment:
+      - RAG_API_ENV=prod          # 요청의 config 무시, 설명 재사용 켬
+    # 서버를 띄우기 전에 DB 준비(vector 확장·테이블)를 한 번 실행. 이미 있으면 건드리지 않음
+    command:
+      - sh
+      - -c
+      - python -m app.init_db && exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # ports 없음: web 컨테이너가 내부 주소 http://api:8000 으로 호출
+
+  web:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.web
+    restart: unless-stopped
+    env_file:
+      - ../envs/.env.web.prod     # WEB_PUBLIC_IP=api
+    command:
+      - python
+      - -m
+      - streamlit
+      - run
+      - app.py
+      - --server.address=0.0.0.0
+      - --server.port=8501
+      - --server.headless=true
+    depends_on:
+      - api
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

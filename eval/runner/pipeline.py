@@ -125,7 +125,7 @@ class Pipeline:
 
     def batch_run(self, batch_contexts):
         for step in self.steps: 
-            batch_contexts = self.step.batch_run(batch_contexts)
+            batch_contexts = step.batch_run(batch_contexts)
         
         return batch_contexts
 
