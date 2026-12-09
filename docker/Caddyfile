@@ -1,5 +1,29 @@
-# 도메인이 있으면 아래 줄의 :80 을 도메인으로 바꾸세요 (예: ecsplain.example.com)
-# 도메인을 넣으면 Caddy가 HTTPS 인증서를 자동으로 발급합니다.
-:80 {
-    reverse_proxy web:8501
+# 도메인으로 접속하면 Caddy 가 HTTPS 인증서를 자동으로 발급·갱신합니다.
+# 도메인 없이 IP 로만 시험할 때는 아래 줄을 ":80 {" 으로 바꾸세요.
+ecsplain.com, www.ecsplain.com {
+	encode zstd gzip
+
+	# API: 브라우저가 /api/... 로 부르면 /api 를 떼고 FastAPI 로 넘김 (같은 도메인이라 CORS 불필요)
+	handle_path /api/* {
+		reverse_proxy api:8000 {
+			# 채팅 답변(SSE)을 모아 두지 않고 바로바로 전달
+			flush_interval -1
+		}
+	}
+
+	# 화면: React 빌드 결과(Dockerfile.front 가 /srv 에 넣음)
+	handle {
+		root * /srv
+
+		# 파일 이름에 해시가 붙은 JS·CSS·글꼴은 오래 캐시
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		# index.html 은 매번 새로 받아서 배포 직후에도 새 화면이 뜨게
+		@html path / /index.html
+		header @html Cache-Control "no-cache"
+
+		# 없는 경로는 index.html 로 (화면 쪽 라우팅 대비)
+		try_files {path} /index.html
+		file_server
+	}
 }

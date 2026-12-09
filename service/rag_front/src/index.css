@@ -1,0 +1,97 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+    "Noto Sans KR", system-ui, sans-serif;
+
+  /* 아이콘의 남색 정장에서 가져온 대표색 */
+  --color-brand-50: #eef1fb;
+  --color-brand-100: #dbe1f6;
+  --color-brand-200: #b8c3ec;
+  --color-brand-500: #3d4fa8;
+  --color-brand-600: #2f3f8f;
+  --color-brand-700: #263374;
+  --color-brand-900: #161d45;
+
+  --color-canvas: #f5f6fa;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-canvas text-slate-800 antialiased;
+  font-feature-settings: "ss05";
+}
+
+/* 채팅 답변(마크다운) 기본 모양 */
+.prose-chat {
+  @apply text-[15px] leading-7 text-slate-800;
+}
+.prose-chat > * + * {
+  @apply mt-3;
+}
+.prose-chat h1,
+.prose-chat h2,
+.prose-chat h3 {
+  @apply font-semibold text-slate-900;
+}
+.prose-chat h1 {
+  @apply text-lg;
+}
+.prose-chat h2 {
+  @apply text-base;
+}
+.prose-chat ul {
+  @apply list-disc pl-5 space-y-1;
+}
+.prose-chat ol {
+  @apply list-decimal pl-5 space-y-1;
+}
+.prose-chat strong {
+  @apply font-semibold text-slate-900;
+}
+.prose-chat a {
+  @apply text-brand-600 underline underline-offset-2;
+}
+.prose-chat code {
+  @apply rounded bg-slate-100 px-1 py-0.5 text-[13px];
+}
+.prose-chat blockquote {
+  @apply border-l-2 border-brand-200 pl-3 text-slate-600;
+}
+.prose-chat table {
+  @apply w-full text-sm;
+}
+.prose-chat th,
+.prose-chat td {
+  @apply border border-slate-200 px-2 py-1 text-left;
+}
+
+/* 스트리밍 중 커서 */
+.typing-caret > :last-child:not(ul, ol)::after,
+.typing-caret > :is(ul, ol):last-child > li:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: currentColor;
+  opacity: 0.5;
+  animation: caret 1s steps(2) infinite;
+}
+@keyframes caret {
+  to {
+    opacity: 0;
+  }
+}
+
+/* 스크롤바를 얇게 */
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(203 213 225) transparent;
+}

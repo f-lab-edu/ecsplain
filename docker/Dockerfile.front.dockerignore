@@ -1,0 +1,7 @@
+# Dockerfile.front 전용: 화면 빌드에 필요한 파일만 빌드 맥락으로 보냄
+# (데이터 폴더·.venv 등을 보내지 않아 빌드가 빨라짐)
+*
+!service/rag_front/**
+!docker/Caddyfile
+service/rag_front/node_modules
+service/rag_front/dist

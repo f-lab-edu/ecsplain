@@ -1,0 +1,21 @@
+# docker/Dockerfile.front — React 화면을 빌드해서 Caddy 이미지에 담음
+# 1단계(node): service/rag_front 를 npm 으로 빌드 → dist/ (HTML·JS·CSS 정적 파일)
+# 2단계(caddy): dist/ 를 /srv 에 두고 Caddy 가 서빙. /api/* 는 FastAPI(api:8000)로 넘김 (Caddyfile)
+#
+# 빌드 맥락은 저장소 루트(..)이고, 이 이미지에 필요한 파일만 보내도록
+# 같은 폴더의 Dockerfile.front.dockerignore 를 씀 (BuildKit 기능, docker compose 기본값)
+
+FROM node:22-alpine AS build
+WORKDIR /app
+
+# 의존성 먼저 설치 (package*.json 이 안 바뀌면 이 단계는 캐시 재사용)
+COPY service/rag_front/package.json service/rag_front/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+COPY service/rag_front/ ./
+RUN npm run build
+
+
+FROM caddy:2
+COPY docker/Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /app/dist /srv
